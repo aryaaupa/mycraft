@@ -327,7 +327,7 @@ static void update(uint32_t held,uint32_t edges,uint32_t adc){
   if(health==0){px=16;py=0;vy=0;health=5;}
   dirty=1;Sound_Explosion();}
  cam=px/8-7;if(cam<0)cam=0;if(cam>WW-16)cam=WW-16;
- if(stock[ORE]>=5||(held&(UP|DOWN|BUILD))==(UP|DOWN|BUILD)){screen=ENDING;ending();Sound_Highpitch();}
+ if(stock[ORE]>=5){screen=ENDING;ending();Sound_Highpitch();}
 }
 static void menu(void){
  ST7735_FillScreen(0x867F);
@@ -343,7 +343,7 @@ static void menu(void){
 static void instructions(void){
  ST7735_FillScreen(CREAM);label(4,6,word("SANDBOX","MUNDO LIBRE"),INK,1);
  if(!helpPage){label(4,25,word("SLIDER: WALK","POT: CAMINAR"),INK,1);label(4,45,word("UP: JUMP","ARR: SALTAR"),INK,1);label(4,65,word("DOWN: BLOCK TYPE","ABA: MATERIAL"),INK,1);label(4,85,word("MINE: BREAK","MINA: ROMPER"),INK,1);label(4,105,word("BUILD: PLACE","CREA: COLOCAR"),INK,1);}
- else{label(4,25,word("UP+MINE: ABOVE","ARR+MINA: ARRIBA"),INK,1);label(4,45,word("DOWN+MINE: BELOW","ABA+MINA: ABAJO"),INK,1);label(4,65,word("MINE+BUILD: PLANKS","MINA+CREA: TABLAS"),INK,1);label(4,90,word("UP+DOWN+BUILD","ARR+ABA+CREA"),INK,1);label(4,110,word("5 GEMS: SURPRISE","5 GEMAS: SORPRESA"),INK,1);label(4,128,word("UP/DOWN+BUILD","ARR/ABA+CREA"),INK,1);}
+ else{label(4,25,word("UP+MINE: ABOVE","ARR+MINA: ARRIBA"),INK,1);label(4,45,word("DOWN+MINE: BELOW","ABA+MINA: ABAJO"),INK,1);label(4,65,word("MINE+BUILD: PLANKS","MINA+CREA: TABLAS"),INK,1);label(4,110,word("5 GEMS: SURPRISE","5 GEMAS: SORPRESA"),INK,1);label(4,128,word("UP/DOWN+BUILD","ARR/ABA+CREA"),INK,1);}
  label(4,147,word("MINE: CONTINUE","MINA: CONTINUAR"),INK,1);
 }
 static void handle(uint32_t held,uint32_t edges,uint32_t adc){
