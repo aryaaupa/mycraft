@@ -58,45 +58,35 @@ int main(void){
  presses=0;TIMG12_IRQHandler();assert(presses==0);
  TIMG12_IRQHandler();assert(MyCraft_MissedFrames>=1);
  mockButtons=0;TIMG12_IRQHandler();TIMG12_IRQHandler();assert(buttons==0);
- resetGame();screen=PLAY;invincible=255;
- // Complete an actual objective sequence, not by injecting progress counters.
- for(int i=0;i<5;i++){playerX=woodX[i];update(0,MINE,2048);}
- assert(phase==1&&wood==5&&score==50);
- update(0,MINE,2048);assert(score==50);
- playerX=5;update(0,BUILD,2048);assert(house==0&&wood==5);
- playerX=90;
- for(int i=0;i<5;i++)update(0,BUILD,2048);
- assert(phase==2&&house==5&&wood==0&&score==150);
- update(0,BUILD,2048);assert(score==150);
- for(int i=0;i<3;i++){playerX=flowerX[i];update(0,MINE,2048);}
- assert(screen==ENDING&&score==310&&flowers==3);
- handle(0,MINE,2048);assert(screen==MENU);
- handle(0,MINE,2048);assert(screen==HELP);
- handle(0,MINE,2048);assert(helpPage==1);
- handle(0,MINE,2048);assert(screen==PLAY&&score==0&&house==0&&wood==0);
- // Collision penalty cannot underflow; one contact grants temporary protection.
- playerX=slimeX;score=0;update(0,0,2048);assert(bumps==1&&score==0);
- playerX=slimeX;update(0,0,2048);assert(bumps==1);
- resetGame();screen=PLAY;update(0,UP,2048);
- for(int i=0;i<22;i++)update(0,0,2048);assert(jump==0&&playerY==101);
+ resetGame();screen=PLAY;px=16;py=72;face=1;world[9][3]=WOOD;
+ update(MINE,MINE,2048);assert(world[9][3]==AIR&&stock[WOOD]==1);
+ update(BUILD,BUILD,2048);assert(world[9][3]==PLANK&&stock[PLANK]==7);
+ update(MINE|BUILD,MINE|BUILD,2048);assert(stock[WOOD]==0&&stock[PLANK]==11);
+ resetGame();py=72;update(UP,UP,2048);assert(py<72);
+ for(int i=0;i<30;i++)update(0,0,2048);assert(py==72);
+ resetGame();py=72;update(DOWN|MINE,MINE,2048);assert(world[10][2]==AIR);
+ for(int i=0;i<30;i++)update(0,0,2048);
+ assert(!blocked(px,py));
  uint32_t seed=7;
  for(int i=0;i<10000;i++){
   seed=seed*1664525u+1013904223u;
-  if(screen==PLAY)update(seed&15,seed&15,seed%4096);
-  assert(playerX>=0&&playerX<=120&&playerY>=81&&playerY<=101);
-  assert(house<=5&&wood<=5&&flowers<=3);if(i%10==0)draw();
+  uint32_t held=(seed>>16)&15;
+  if(screen!=PLAY){resetGame();screen=PLAY;}
+  update(held,held,(seed>>4)%4096);
+  assert(px>=0&&px<=WW*8-8&&py>=0&&py<=WH*8-8);
+  assert(cam>=0&&cam<=WW-16&&selected>=DIRT&&selected<=PLANK);
+  for(int j=1;j<8;j++)assert(stock[j]<=99);
+  if(i%50==0)draw();
  }
  for(lang=0;lang<2;lang++){
   menu();helpPage=0;instructions();helpPage=1;instructions();
   resetGame();backdrop();draw();score=65535;hud();ending();
  }
  lang=0;helpPage=0;menu();capture("menu");instructions();capture("instructions");
- resetGame();backdrop();draw();capture("game");
- for(int i=0;i<5;i++)collectedWood[i]=1;house=5;phase=2;score=150;backdrop();draw();capture("cottage");score=310;ending();capture("ending");
- puts("PASS: debounce, mailbox, full objective sequence, replay, collision, jump, bounds, bilingual text fit");
+ resetGame();backdrop();draw();capture("game");ending();capture("ending");
+ puts("PASS: sandbox mining, placing, crafting, jumping, input ISR, bounds and bilingual screens");
 }
 '''
-
 with tempfile.TemporaryDirectory() as d:
  f=Path(d)/'check.c';f.write_text(stub+s+tests)
  exe=Path(d)/'check'
