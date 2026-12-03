@@ -292,7 +292,7 @@ static void update(uint32_t held,uint32_t edges,uint32_t adc){
  if(adc<1450)dx=-1;
  else if(adc>2650)dx=1;
  if(dx){face=dx>0;int nx=px+dx;if(nx>=0&&nx<=WW*8-8&&!blocked(nx,py))px=nx;}
- if((edges&UP)&&!(held&(MINE|BUILD))&&blocked(px,py+1))vy=-6;
+ if((edges&UP)&&!(held&(MINE|BUILD))&&blocked(px,py+1))vy=-10;
  if(vy<5)vy++;
  int step=1, distance=vy;
  if(vy<0){step=-1;distance=-vy;}
