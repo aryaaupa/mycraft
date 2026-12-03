@@ -99,24 +99,24 @@ static void digits(int x,int y,uint32_t n,int scale){
 }
 static void number(int x,int y,uint32_t n){digits(x*6,y*8,n,1);}
 static const char minerArt[8][9]={
- "01111110",
- "01222210",
- "01262610",
- "01222210",
- "03333330",
- "43333334",
- "04400440",
- "05500550"
+ "11111110",
+ "12222210",
+ "12626210",
+ "12222210",
+ "43333340",
+ "43333340",
+ "05505500",
+ "05505500"
 };
 static const char slimeArt[8][9]={
- "00000000",
- "00033000",
- "00333300",
- "03333330",
- "33333333",
- "33633633",
- "33333333",
- "04444440"
+ "33333330",
+ "36336330",
+ "33363330",
+ "33666330",
+ "00333000",
+ "00333000",
+ "03303300",
+ "03303300"
 };
 static const char rabbitArt[8][9]={
  "02002000",
@@ -140,7 +140,7 @@ static const char butterflyArt[8][9]={
 };
 static uint16_t spriteColor(char n,uint8_t kind){
  if(kind==1){ // green slime
-   switch(n){case '3':return 0xB6B4;case '6':return 0x0000;case '4':return 0x1B42;default:return 0xFFFF;}
+   switch(n){case '3':return 0x56C8;case '6':return 0x0000;case '4':return 0x1B42;default:return 0xFFFF;}
  }
  if(kind==2){ // white rabbit
    switch(n){case '2':return 0xFFFF;case '6':return 0xF9B6;default:return 0xFFFF;}
@@ -149,7 +149,7 @@ static uint16_t spriteColor(char n,uint8_t kind){
    switch(n){case '3':return 0xF99F;case '4':return 0x4208;default:return 0xFFFF;}
  }
  switch(n){case '1':return 0x39C7;case '2':return 0xFCAE;
- case '3':return 0xFBB7;case '4':return 0xFCAE;
+ case '3':return 0x05B6;case '4':return 0xFCAE;
  case '5':return 0x21A9;case '6':return 0x0000;default:return 0xFFFF;}
 }
 static void sprite8(int sx,int sy,const char art[8][9],uint8_t kind){
@@ -170,6 +170,8 @@ enum {AIR,DIRT,GRASSBLOCK,STONE,WOOD,LEAF,ORE,PLANK};
 #define WH 18
 static uint8_t world[WH][WW],stock[8],selected,face,dirty;
 static uint16_t score;
+static uint8_t health,night;
+static int aimX,aimY,oldAimX,oldAimY;
 static int px,py,cam,vy,slimeX,slimeY,rabbitX,butterflyX;
 static uint32_t tick;
 static int previousX[4],previousY[4];
@@ -201,13 +203,17 @@ static void resetGame(void){
  for(int x=20;x<28;x++)for(int y=14;y<16;y++)world[y][x]=AIR;
  for(int i=0;i<8;i++)stock[i]=0;
  stock[PLANK]=8;selected=PLANK;face=1;px=16;py=64;vy=0;cam=0;tick=0;score=0;
+ health=5;night=0;aimX=3;aimY=8;oldAimX=-1;oldAimY=0;
  slimeX=92;slimeY=72;rabbitX=48;butterflyX=60;drawnCam=-1;dirty=1;
  for(int i=0;i<4;i++)previousX[i]=-1;
 }
 static void tile(int sx,int y,uint8_t b){
  static const uint16_t colors[]={0x867F,0x9248,0x9248,0x8410,0xA2C4,0x34A4,0x8410,0xD4A6};
  int x=sx*8,yy=y*8;
- ST7735_FillRect(x,yy,8,8,colors[b]);
+ uint16_t color=colors[b];
+ if(b==AIR&&night)color=0x218A;
+ if(b==AIR&&y>=13)color=0x31A6;
+ ST7735_FillRect(x,yy,8,8,color);
  if(b==GRASSBLOCK)ST7735_FillRect(x,yy,8,3,0x45A4);
  if(b==DIRT||b==GRASSBLOCK||b==STONE||b==ORE){
   uint16_t c=b==ORE?0x07FF:b==STONE?0xBDF7:0xB36A;
@@ -216,13 +222,18 @@ static void tile(int sx,int y,uint8_t b){
  else if(b==LEAF){ST7735_FillRect(x+1,yy+1,3,2,0x6E46);ST7735_FillRect(x+5,yy+5,2,2,0x2463);}
 }
 static void hud(void){
+ static const uint16_t icons[]={0x867F,0x9248,0x45A4,0x8410,0xA2C4,0x34A4,0x07FF,0xD4A6};
  static const char *names[]={"AIR","DIRT","GRASS","STONE","WOOD","LEAF","GEM","PLANK"};
  static const char *spanish[]={"AIRE","TIERRA","PASTO","PIEDRA","MADERA","HOJAS","GEMA","TABLA"};
  ST7735_FillRect(0,144,128,16,INK);label(2,145,word(names[selected],spanish[selected]),0xFFFF,1);
+ for(int i=0;i<5;i++)heart(96+i*6,145,i<health?RED:0x528A);
  label(51,145,"X",0xFFFF,1);char n[4];unsigned v=stock[selected];n[0]='0'+v/100;n[1]='0'+v/10%10;n[2]='0'+v%10;n[3]=0;label(58,145,n,0xFFFF,1);
  label(2,153,"PTS",0xFFFF,1);v=score%10000;char q[5];for(int i=3;i>=0;i--){q[i]='0'+v%10;v/=10;}q[4]=0;label(27,153,q,0xFFFF,1);
- label(80,153,word("GEM","GEMA"),0x07FF,1);
- n[0]='0'+stock[ORE]/10;n[1]='0'+stock[ORE]%10;n[2]=0;label(110,153,n,0x07FF,1);
+ for(int i=1;i<=7;i++){
+  int x=65+(i-1)*9;
+  ST7735_FillRect(x,153,8,7,i==selected?0xFFFF:0x528A);
+  ST7735_FillRect(x+1,154,6,5,icons[i]);
+ }
 }
 static void restore(int x,int y){
  if(x<0)return;
@@ -231,7 +242,10 @@ static void restore(int x,int y){
 }
 static void draw(void){
  int full=cam!=drawnCam;
- if(!full)for(int i=0;i<4;i++)restore(previousX[i],previousY[i]);
+ if(!full){
+  if(oldAimX>=0)restore(oldAimX,oldAimY);
+  for(int i=0;i<4;i++)restore(previousX[i],previousY[i]);
+ }
  for(int y=0;y<WH;y++)for(int x=0;x<16;x++){
  uint8_t b=world[y][cam+x];if(full||cache[y][x]!=b){tile(x,y,b);cache[y][x]=b;}
  }
@@ -242,6 +256,13 @@ static void draw(void){
  if(i==0)sprite8(x[i],y[i],minerArt,0);if(i==1)sprite8(x[i],y[i],slimeArt,1);
  if(i==2)sprite8(x[i],y[i],rabbitArt,2);if(i==3)sprite8(x[i],y[i],butterflyArt,3);
  previousX[i]=x[i];previousY[i]=y[i];}}
+ oldAimX=-1;
+ int ax=(aimX-cam)*8,ay=aimY*8;
+ if(ax>=0&&ax<=120&&ay>=0&&ay<=136){
+  ST7735_DrawPixel(ax,ay,0xFFFF);ST7735_DrawPixel(ax+7,ay,0xFFFF);
+  ST7735_DrawPixel(ax,ay+7,0xFFFF);ST7735_DrawPixel(ax+7,ay+7,0xFFFF);
+  oldAimX=ax;oldAimY=ay;
+ }
  if(dirty||full){hud();dirty=0;}
 }
 static void backdrop(void){drawnCam=-1;draw();}
@@ -265,6 +286,7 @@ static void ending(void){
 }
 static void update(uint32_t held,uint32_t edges,uint32_t adc){
  tick++;
+ if(tick%900==0){night=1-night;drawnCam=-1;}
  if((edges&DOWN)&&!(held&(MINE|BUILD))){selected++;if(selected>PLANK)selected=DIRT;dirty=1;}
  int dx=0;
  if(adc<1450)dx=-1;
@@ -282,6 +304,7 @@ static void update(uint32_t held,uint32_t edges,uint32_t adc){
  if(!face&&px==0)targetX=-1;
  if((held&UP)&&(held&(MINE|BUILD))){targetX=(px+4)/8;targetY=py/8-1;}
  if((held&DOWN)&&(held&(MINE|BUILD))){targetX=(px+4)/8;targetY=(py+8)/8;}
+ aimX=targetX;aimY=targetY;
  if(targetX>=0&&targetX<WW&&targetY>=0&&targetY<WH){
  uint8_t b=world[targetY][targetX];
  if((edges&MINE)&&!(held&BUILD)&&targetY<WH-1&&b!=AIR&&stock[b]<99){world[targetY][targetX]=AIR;stock[b]++;score+=b==ORE?50:10;dirty=1;Sound_Shoot();}
@@ -289,13 +312,27 @@ static void update(uint32_t held,uint32_t edges,uint32_t adc){
  world[targetY][targetX]=selected;stock[selected]--;score+=5;dirty=1;Sound_Killed();}
  }
  if((edges&(MINE|BUILD))&&(held&(MINE|BUILD))==(MINE|BUILD)&&stock[WOOD]&&stock[PLANK]<=95){stock[WOOD]--;stock[PLANK]+=4;selected=PLANK;dirty=1;}
- if(tick%3==0){slimeX+=(tick%180<90?1:-1);rabbitX+=(tick%120<60?1:-1);butterflyX+=(tick%150<75?1:-1);}
- if(tick%30==0&&px-slimeX<8&&slimeX-px<8&&py-slimeY<8&&slimeY-py<8){if(score>=5)score-=5;dirty=1;Sound_Explosion();}
+ if(tick%3==0){
+  int direction=1;
+  if(slimeX>px)direction=-1;
+  if(night){if(!blocked(slimeX+direction,slimeY))slimeX+=direction;}
+  else if(tick%180<90)slimeX++;else slimeX--;
+  if(slimeX<0)slimeX=0;if(slimeX>WW*8-8)slimeX=WW*8-8;
+  if(slimeY<136&&!blocked(slimeX,slimeY+1))slimeY++;
+  if(tick%120<60)rabbitX++;else rabbitX--;
+  if(tick%150<75)butterflyX++;else butterflyX--;
+ }
+ if(tick%30==0&&px-slimeX<8&&slimeX-px<8&&py-slimeY<8&&slimeY-py<8){if(score>=5)score-=5;
+  if(health>0)health--;
+  if(health==0){px=16;py=0;vy=0;health=5;}
+  dirty=1;Sound_Explosion();}
  cam=px/8-7;if(cam<0)cam=0;if(cam>WW-16)cam=WW-16;
- if((held&(UP|DOWN|BUILD))==(UP|DOWN|BUILD)){screen=ENDING;ending();Sound_Highpitch();}
+ if(stock[ORE]>=5||(held&(UP|DOWN|BUILD))==(UP|DOWN|BUILD)){screen=ENDING;ending();Sound_Highpitch();}
 }
 static void menu(void){
- ST7735_FillScreen(CREAM);label(22,9,"MYCRAFT",INK,2);
+ ST7735_FillScreen(0x867F);
+ for(int x=0;x<16;x++){tile(x,18,GRASSBLOCK);tile(x,19,DIRT);}
+ label(23,10,"MYCRAFT",INK,2);label(22,9,"MYCRAFT",0xFFFF,2);
  label(34,31,word("FOR MUCHI","PARA MUCHI"),INK,1);
  heart(8,13,RED);heart(115,13,PINK);
  ST7735_FillRect(7,51,114,27,INK);label(16,58,word("ENGLISH","ESPANOL"),0xFFFF,2);
@@ -306,7 +343,7 @@ static void menu(void){
 static void instructions(void){
  ST7735_FillScreen(CREAM);label(4,6,word("SANDBOX","MUNDO LIBRE"),INK,1);
  if(!helpPage){label(4,25,word("SLIDER: WALK","POT: CAMINAR"),INK,1);label(4,45,word("UP: JUMP","ARR: SALTAR"),INK,1);label(4,65,word("DOWN: BLOCK TYPE","ABA: MATERIAL"),INK,1);label(4,85,word("MINE: BREAK","MINA: ROMPER"),INK,1);label(4,105,word("BUILD: PLACE","CREA: COLOCAR"),INK,1);}
- else{label(4,25,word("UP+MINE: ABOVE","ARR+MINA: ARRIBA"),INK,1);label(4,45,word("DOWN+MINE: BELOW","ABA+MINA: ABAJO"),INK,1);label(4,65,word("MINE+BUILD: PLANKS","MINA+CREA: TABLAS"),INK,1);label(4,90,word("UP+DOWN+BUILD","ARR+ABA+CREA"),INK,1);label(4,110,word("SECRET ENDING","FINAL SECRETO"),INK,1);label(4,128,word("UP/DOWN+BUILD","ARR/ABA+CREA"),INK,1);}
+ else{label(4,25,word("UP+MINE: ABOVE","ARR+MINA: ARRIBA"),INK,1);label(4,45,word("DOWN+MINE: BELOW","ABA+MINA: ABAJO"),INK,1);label(4,65,word("MINE+BUILD: PLANKS","MINA+CREA: TABLAS"),INK,1);label(4,90,word("UP+DOWN+BUILD","ARR+ABA+CREA"),INK,1);label(4,110,word("5 GEMS: SURPRISE","5 GEMAS: SORPRESA"),INK,1);label(4,128,word("UP/DOWN+BUILD","ARR/ABA+CREA"),INK,1);}
  label(4,147,word("MINE: CONTINUE","MINA: CONTINUAR"),INK,1);
 }
 static void handle(uint32_t held,uint32_t edges,uint32_t adc){
