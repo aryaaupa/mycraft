@@ -256,22 +256,23 @@ static void ending(void){
 }
 static void update(uint32_t held,uint32_t edges,uint32_t adc){
  tick++;
- if(edges&DOWN){selected++;if(selected>PLANK)selected=DIRT;dirty=1;}
+ if((edges&DOWN)&&!(held&(MINE|BUILD))){selected++;if(selected>PLANK)selected=DIRT;dirty=1;}
  int dx=adc<1450?-1:adc>2650?1:0;
  if(dx){face=dx>0;int nx=px+dx;if(nx>=0&&nx<=WW*8-8&&!blocked(nx,py))px=nx;}
- if((edges&UP)&&blocked(px,py+1))vy=-5;
+ if((edges&UP)&&!(held&(MINE|BUILD))&&blocked(px,py+1))vy=-5;
  if(vy<5)vy++;
  int step=vy<0?-1:1;
  for(int i=0;i<(vy<0?-vy:vy);i++){
   int ny=py+step;if(ny<0||ny>WH*8-8||blocked(px,ny)){vy=0;break;}py=ny;
  }
  int targetX=(px+(face?8:-1))/8,targetY=(py+4)/8;
- if((held&UP)&&(held&MINE)){targetX=(px+4)/8;targetY=py/8-1;}
- if((held&DOWN)&&(held&MINE)){targetX=(px+4)/8;targetY=(py+8)/8;}
+ if(!face&&px==0)targetX=-1;
+ if((held&UP)&&(held&(MINE|BUILD))){targetX=(px+4)/8;targetY=py/8-1;}
+ if((held&DOWN)&&(held&(MINE|BUILD))){targetX=(px+4)/8;targetY=(py+8)/8;}
  if(targetX>=0&&targetX<WW&&targetY>=0&&targetY<WH){
  uint8_t b=world[targetY][targetX];
- if((edges&MINE)&&b!=AIR&&stock[b]<99){world[targetY][targetX]=AIR;stock[b]++;score+=b==ORE?50:10;dirty=1;Sound_Shoot();}
- if((edges&BUILD)&&b==AIR&&stock[selected]&&!(targetX*8<px+8&&targetX*8+8>px&&targetY*8<py+8&&targetY*8+8>py)){
+ if((edges&MINE)&&!(held&BUILD)&&b!=AIR&&stock[b]<99){world[targetY][targetX]=AIR;stock[b]++;score+=b==ORE?50:10;dirty=1;Sound_Shoot();}
+ if((edges&BUILD)&&!(held&MINE)&&b==AIR&&stock[selected]&&!(targetX*8<px+8&&targetX*8+8>px&&targetY*8<py+8&&targetY*8+8>py)){
  world[targetY][targetX]=selected;stock[selected]--;score+=5;dirty=1;Sound_Killed();}
  }
  if((edges&(MINE|BUILD))&&(held&(MINE|BUILD))==(MINE|BUILD)&&stock[WOOD]&&stock[PLANK]<=95){stock[WOOD]--;stock[PLANK]+=4;selected=PLANK;dirty=1;}
