@@ -163,78 +163,79 @@ static void heart(int x,int y,uint16_t c){
  ST7735_FillRect(x,y,2,2,c);ST7735_FillRect(x+3,y,2,2,c);
  ST7735_FillRect(x,y+2,5,2,c);ST7735_FillRect(x+1,y+4,3,1,c);ST7735_DrawPixel(x+2,y+5,c);
 }
-// Fixed coordinates make every objective reachable and allow a short demo.
-static const int16_t woodX[5]={14,35,58,82,108};
-static const int16_t flowerX[3]={24,61,101};
-static uint8_t collectedWood[5],collectedFlower[3];
-static uint8_t wood,house,flowers,phase,invincible,hint;
-static uint16_t score,bumps;
+// Editable tile world, 64 x 18; 8 pixel tiles, 16 columns visible.
+enum {AIR,DIRT,GRASSBLOCK,STONE,WOOD,LEAF,ORE,PLANK};
+#define WW 64
+#define WH 18
+static uint8_t world[WH][WW],stock[8],selected,face,dirty;
+static uint16_t score;
+static int px,py,cam,vy,slimeX,slimeY,rabbitX,butterflyX;
 static uint32_t tick;
-static int playerX=4,playerY=101,slimeX=90,rabbitX=12,butterflyX=55;
-static int slimeDirection=-1,rabbitDirection=1,butterflyDirection=1;
-static uint8_t jump;
 static int previousX[4],previousY[4];
+static int drawnCam=-1;
+static uint8_t cache[WH][16];
+static uint8_t block(int x,int y){
+ if(x<0||x>=WW||y>=WH)return STONE;
+ if(y<0)return AIR;
+ return world[y][x];
+}
+static int solid(int x,int y){uint8_t b=block(x,y);return b!=AIR&&b!=LEAF;}
+static int blocked(int x,int y){
+ return solid(x/8,y/8)||solid((x+7)/8,y/8)||solid(x/8,(y+7)/8)||solid((x+7)/8,(y+7)/8);
+}
 static void resetGame(void){
- for(int i=0;i<5;i++)collectedWood[i]=0;
- for(int i=0;i<3;i++)collectedFlower[i]=0;
- for(int i=0;i<4;i++){previousX[i]=-20;previousY[i]=-20;}
- wood=house=flowers=phase=invincible=hint=jump=0;score=bumps=0;tick=0;
- playerX=4;playerY=101;slimeX=90;rabbitX=12;butterflyX=55;
- slimeDirection=-1;rabbitDirection=1;butterflyDirection=1;
+ for(int y=0;y<WH;y++)for(int x=0;x<WW;x++)world[y][x]=AIR;
+ for(int x=0;x<WW;x++){
+  int h=10+((x/8)%3==1);
+  for(int y=h;y<WH;y++)world[y][x]=y==h?GRASSBLOCK:y<h+3?DIRT:((x*13+y*7)%17==0?ORE:STONE);
+  if(x%11==6){for(int y=h-3;y<h;y++)world[y][x]=WOOD;
+   for(int y=h-5;y<=h-4;y++)for(int dx=-1;dx<=1;dx++)world[y][x+dx]=LEAF;}
+ }
+ for(int x=20;x<28;x++)for(int y=14;y<16;y++)world[y][x]=AIR;
+ for(int i=0;i<8;i++)stock[i]=0;
+ stock[PLANK]=8;selected=PLANK;face=1;px=16;py=64;vy=0;cam=0;tick=0;score=0;
+ slimeX=92;slimeY=72;rabbitX=48;butterflyX=60;drawnCam=-1;dirty=1;
+ for(int i=0;i<4;i++)previousX[i]=-1;
 }
-static int near(int a,int b){return a-b<=9&&b-a<=9;}
-static void drawHouse(void){
- // Five visible construction stages: walls, window, roof, door, heart.
- ST7735_FillRect(80,51,38,37,SKY);
- if(house==0){
-  for(int x=83;x<116;x+=4){ST7735_FillRect(x,59,2,2,INK);ST7735_FillRect(x,85,2,2,INK);}
-  for(int y=59;y<87;y+=4){ST7735_FillRect(83,y,2,2,INK);ST7735_FillRect(114,y,2,2,INK);}
- }
- if(house>=1)ST7735_FillRect(85,64,28,23,CREAM);
- if(house>=2){ST7735_FillRect(88,68,7,7,0x049F);ST7735_FillRect(90,70,3,3,YELLOW);}
- if(house>=3)for(int y=0;y<12;y++)ST7735_FillRect(99-y,52+y,2*y+1,1,RED);
- if(house>=4)ST7735_FillRect(101,74,8,13,0xA2A0);
- if(house>=5)heart(99,57,PINK);
-}
-static void objects(void){
- ST7735_FillRect(0,110,128,10,GRASS);
- for(int i=0;i<5;i++)if(!collectedWood[i]){
-  ST7735_FillRect(woodX[i],111,8,7,0xA2A0);ST7735_DrawFastVLine(woodX[i]+2,112,5,YELLOW);
- }
- if(phase==2)for(int i=0;i<3;i++)if(!collectedFlower[i]){
-  ST7735_DrawFastVLine(flowerX[i]+2,114,5,INK);heart(flowerX[i],110,PINK);
- }
+static void tile(int sx,int y,uint8_t b){
+ static const uint16_t colors[]={0x867F,0x9248,0x9248,0x8410,0xA2C4,0x34A4,0x8410,0xD4A6};
+ int x=sx*8,yy=y*8;
+ ST7735_FillRect(x,yy,8,8,colors[b]);
+ if(b==GRASSBLOCK)ST7735_FillRect(x,yy,8,3,0x45A4);
+ if(b==DIRT||b==GRASSBLOCK||b==STONE||b==ORE){
+  uint16_t c=b==ORE?0x07FF:b==STONE?0xBDF7:0xB36A;
+  ST7735_FillRect(x+1,yy+4,2,2,c);ST7735_FillRect(x+5,yy+6,2,1,c);
+ }else if(b==WOOD||b==PLANK){ST7735_FillRect(x+2,yy,1,8,0x8A83);ST7735_FillRect(x+5,yy+3,2,1,0x8A83);}
+ else if(b==LEAF){ST7735_FillRect(x+1,yy+1,3,2,0x6E46);ST7735_FillRect(x+5,yy+5,2,2,0x2463);}
 }
 static void hud(void){
- ST7735_FillRect(0,120,128,40,CREAM);
- label(2,122,"PTS",INK,2);digits(43,122,score,2);
- if(phase==0){label(2,140,word("MINE: WOOD","MINA: MADERA"),INK,1);digits(104,140,wood,1);label(110,140,"/5",INK,1);}
- if(phase==1){label(2,140,word("BUILD: HOME","CREA: CASA"),INK,1);digits(104,140,house,1);label(110,140,"/5",INK,1);}
- if(phase==2){label(2,140,word("MINE: FLOWERS","MINA: FLORES"),INK,1);digits(104,140,flowers,1);label(110,140,"/3",INK,1);}
- if(hint)label(2,151,word("STAND NEAR THE ITEM","ACERCATE AL OBJETO"),INK,1);
- else label(2,151,word("UP:JUMP DOWN:HINT","ARR:SALTO ABA:PISTA"),INK,1);
+ static const char *names[]={"AIR","DIRT","GRASS","STONE","WOOD","LEAF","GEM","PLANK"};
+ ST7735_FillRect(0,144,128,16,INK);label(2,145,names[selected],0xFFFF,1);
+ label(51,145,"X",0xFFFF,1);char n[4];unsigned v=stock[selected];n[0]='0'+v/100;n[1]='0'+v/10%10;n[2]='0'+v%10;n[3]=0;label(58,145,n,0xFFFF,1);
+ label(2,153,"PTS",0xFFFF,1);v=score%10000;char q[5];for(int i=3;i>=0;i--){q[i]='0'+v%10;v/=10;}q[4]=0;label(27,153,q,0xFFFF,1);
+ label(80,153,word("GEMS","GEMAS"),0x07FF,1);
 }
-static void backdrop(void){
- ST7735_FillScreen(SKY);label(7,5,word("A LITTLE HOME FOR","UN HOGAR PARA"),INK,1);
- label(34,18,nickname,INK,2);
- ST7735_FillRect(9,44,19,3,0xFFFF);ST7735_FillRect(15,41,10,3,0xFFFF);
- ST7735_FillRect(61,50,12,12,YELLOW);
- ST7735_FillRect(14,66,5,22,0xA2A0);
- ST7735_FillRect(3,55,26,15,PINK);ST7735_FillRect(7,51,18,5,PINK);
- heart(8,58,RED);heart(21,61,YELLOW);
- ST7735_FillRect(0,110,128,10,GRASS);drawHouse();objects();hud();
+static void restore(int x,int y){
+ if(x<0)return;
+ for(int ty=y/8;ty<=(y+7)/8;ty++)for(int tx=x/8;tx<=(x+7)/8;tx++)
+ if(tx>=0&&tx<16&&ty>=0&&ty<WH)tile(tx,ty,world[ty][cam+tx]);
 }
 static void draw(void){
- // Erase previous sprite rectangles before drawing ANY new sprite.
- // Actor lanes are clear sky, separate from the house and tree: no tile cache required.
- for(int i=0;i<4;i++)if(previousX[i]>=0)ST7735_FillRect(previousX[i],previousY[i],8,8,SKY);
- int x[4]={playerX,slimeX,rabbitX,butterflyX};
- int y[4]={playerY,101,91,35};
- if(tick%30>=15)y[3]=37;
- if(!invincible||tick%4<2)sprite8(x[0],y[0],minerArt,0);
- sprite8(x[1],y[1],slimeArt,1);sprite8(x[2],y[2],rabbitArt,2);sprite8(x[3],y[3],butterflyArt,3);
- for(int i=0;i<4;i++){previousX[i]=x[i];previousY[i]=y[i];}
+ int full=cam!=drawnCam;
+ if(!full)for(int i=0;i<4;i++)restore(previousX[i],previousY[i]);
+ for(int y=0;y<WH;y++)for(int x=0;x<16;x++){
+ uint8_t b=world[y][cam+x];if(full||cache[y][x]!=b){tile(x,y,b);cache[y][x]=b;}
+ }
+ drawnCam=cam;
+ int x[4]={px-cam*8,slimeX-cam*8,rabbitX-cam*8,butterflyX-cam*8};
+ int y[4]={py,slimeY,64,32+(int)(tick%20)/5};
+ for(int i=0;i<4;i++){previousX[i]=-1;if(x[i]>=0&&x[i]<=120&&y[i]>=0&&y[i]<=136){
+ if(i==0)sprite8(x[i],y[i],minerArt,0);if(i==1)sprite8(x[i],y[i],slimeArt,1);
+ if(i==2)sprite8(x[i],y[i],rabbitArt,2);if(i==3)sprite8(x[i],y[i],butterflyArt,3);
+ previousX[i]=x[i];previousY[i]=y[i];}}
+ if(dirty||full){hud();dirty=0;}
 }
+static void backdrop(void){drawnCam=-1;draw();}
 static void iceCream(int x,int y,uint16_t scoop){
  for(int row=0;row<9;row++)ST7735_FillRect(x+row/2,y+9+row,9-row,1,0xD4A6);
  ST7735_FillRect(x-1,y+2,11,7,scoop);ST7735_FillRect(x+1,y,7,3,scoop);
@@ -242,7 +243,7 @@ static void iceCream(int x,int y,uint16_t scoop){
 }
 static void ending(void){
  ST7735_FillScreen(CREAM);label(34,6,nickname,INK,2);
- label(10,28,word("OUR HOME IS READY","NUESTRO HOGAR LISTO"),INK,1);
+ label(10,28,word("OUR LITTLE WORLD","NUESTRO MUNDO"),INK,1);
  label(10,44,word("LET'S GET","VAMOS POR"),INK,2);
  label(4,63,word("ICE CREAM!","UN HELADO!"),INK,2);
  // Two characters, pink and blue, sharing the ending.
@@ -254,35 +255,30 @@ static void ending(void){
  label(4,151,word("MINE: PLAY AGAIN","MINA: OTRA VEZ"),INK,1);
 }
 static void update(uint32_t held,uint32_t edges,uint32_t adc){
- (void)held;tick++;
- if(invincible)invincible--;if(hint)hint--;
- if(edges&DOWN)hint=90;
- if(tick%2==0){if(adc<1450&&playerX>1)playerX-=2;else if(adc>2650&&playerX<119)playerX+=2;}
- if((edges&UP)&&jump==0)jump=20;
- playerY=101;
- if(jump){int height;if(jump>10)height=(20-jump)*2;else height=jump*2;playerY-=height;jump--;}
- if(tick%4==0){slimeX+=slimeDirection;if(slimeX<=2)slimeDirection=1;if(slimeX>=118)slimeDirection=-1;}
- if(tick%8==0){rabbitX+=rabbitDirection;if(rabbitX<=2)rabbitDirection=1;if(rabbitX>=118)rabbitDirection=-1;}
- if(tick%6==0){butterflyX+=butterflyDirection;if(butterflyX<=36)butterflyDirection=1;if(butterflyX>=110)butterflyDirection=-1;}
- if(!invincible&&near(playerX,slimeX)&&playerY>95){
-  invincible=45;bumps++;if(score>=5)score-=5;
-  if(playerX<slimeX){playerX-=8;if(playerX<0)playerX=0;}else{playerX+=8;if(playerX>120)playerX=120;}
-  Sound_Explosion();hud();
+ tick++;
+ if(edges&DOWN){selected++;if(selected>PLANK)selected=DIRT;dirty=1;}
+ int dx=adc<1450?-1:adc>2650?1:0;
+ if(dx){face=dx>0;int nx=px+dx;if(nx>=0&&nx<=WW*8-8&&!blocked(nx,py))px=nx;}
+ if((edges&UP)&&blocked(px,py+1))vy=-5;
+ if(vy<5)vy++;
+ int step=vy<0?-1:1;
+ for(int i=0;i<(vy<0?-vy:vy);i++){
+  int ny=py+step;if(ny<0||ny>WH*8-8||blocked(px,ny)){vy=0;break;}py=ny;
  }
- if((edges&MINE)&&playerY>=97){
-  if(phase==0){for(int i=0;i<5;i++)if(!collectedWood[i]&&near(playerX,woodX[i])){
-   collectedWood[i]=1;wood++;score+=10;Sound_Shoot();break;
-  }if(wood==5)phase=1;}
-  else if(phase==2){for(int i=0;i<3;i++)if(!collectedFlower[i]&&near(playerX,flowerX[i])){
-   collectedFlower[i]=1;flowers++;score+=20;Sound_Shoot();break;
-  }}objects();hud();
+ int targetX=(px+(face?8:-1))/8,targetY=(py+4)/8;
+ if((held&UP)&&(held&MINE)){targetX=(px+4)/8;targetY=py/8-1;}
+ if((held&DOWN)&&(held&MINE)){targetX=(px+4)/8;targetY=(py+8)/8;}
+ if(targetX>=0&&targetX<WW&&targetY>=0&&targetY<WH){
+ uint8_t b=world[targetY][targetX];
+ if((edges&MINE)&&b!=AIR&&stock[b]<99){world[targetY][targetX]=AIR;stock[b]++;score+=b==ORE?50:10;dirty=1;Sound_Shoot();}
+ if((edges&BUILD)&&b==AIR&&stock[selected]&&!(targetX*8<px+8&&targetX*8+8>px&&targetY*8<py+8&&targetY*8+8>py)){
+ world[targetY][targetX]=selected;stock[selected]--;score+=5;dirty=1;Sound_Killed();}
  }
- if((edges&BUILD)&&phase==1){
-  if(playerX>=80&&playerY>=97){house++;wood--;score+=20;Sound_Killed();if(house==5)phase=2;drawHouse();objects();}
-  else hint=90;hud();
- }
- if(edges&DOWN)hud();if(hint==0 && tick%30==0)hud();
- if(flowers==3){score+=100;screen=ENDING;Sound_Highpitch();ending();}
+ if((edges&(MINE|BUILD))&&(held&(MINE|BUILD))==(MINE|BUILD)&&stock[WOOD]&&stock[PLANK]<=95){stock[WOOD]--;stock[PLANK]+=4;selected=PLANK;dirty=1;}
+ if(tick%3==0){slimeX+=(tick%180<90?1:-1);rabbitX+=(tick%120<60?1:-1);butterflyX+=(tick%150<75?1:-1);}
+ if(tick%30==0&&px-slimeX<8&&slimeX-px<8&&py-slimeY<8&&slimeY-py<8){if(score>=5)score-=5;dirty=1;Sound_Explosion();}
+ cam=px/8-7;if(cam<0)cam=0;if(cam>WW-16)cam=WW-16;
+ if((held&(UP|DOWN|BUILD))==(UP|DOWN|BUILD)){screen=ENDING;ending();Sound_Highpitch();}
 }
 static void menu(void){
  ST7735_FillScreen(CREAM);label(22,9,"MYCRAFT",INK,2);
@@ -294,16 +290,9 @@ static void menu(void){
  iceCream(20,136,PINK);iceCream(94,136,YELLOW);label(39,141,word("FOR YOU","PARA TI"),INK,1);
 }
 static void instructions(void){
- ST7735_FillScreen(CREAM);label(4,6,word("BUILD OUR HOME","CREAMOS UN HOGAR"),INK,1);
- if(!helpPage){
-  label(4,25,word("SLIDE POT","POT"),INK,2);label(4,44,word("LEFT / RIGHT","IZQUIERDA / DERECHA"),INK,1);
-  label(4,65,word("UP: JUMP","ARR:SALTO"),INK,2);label(4,84,word("HOP OVER THE SLIME","SALTA SOBRE LA BABA"),INK,1);
-  label(4,105,word("DOWN:HINT","ABA:PISTA"),INK,2);
- }else{
-  label(4,25,word("1. MINE","1. MINA"),INK,2);label(4,44,word("COLLECT 5 WOOD","RECOGE 5 MADERAS"),INK,1);
-  label(4,64,word("2. BUILD","2. CREA"),INK,2);label(4,83,word("5 PRESSES BY HOUSE","5 TOQUES EN LA CASA"),INK,1);
-  label(4,103,word("3. MINE","3. MINA"),INK,2);label(4,122,word("PICK 3 FLOWERS","RECOGE 3 FLORES"),INK,1);
- }
+ ST7735_FillScreen(CREAM);label(4,6,word("SANDBOX","MUNDO LIBRE"),INK,1);
+ if(!helpPage){label(4,25,word("SLIDER: WALK","POT: CAMINAR"),INK,1);label(4,45,word("UP: JUMP","ARR: SALTAR"),INK,1);label(4,65,word("DOWN: BLOCK TYPE","ABA: MATERIAL"),INK,1);label(4,85,word("MINE: BREAK","MINA: ROMPER"),INK,1);label(4,105,word("BUILD: PLACE","CREA: COLOCAR"),INK,1);}
+ else{label(4,25,word("UP+MINE: ABOVE","ARR+MINA: ARRIBA"),INK,1);label(4,45,word("DOWN+MINE: BELOW","ABA+MINA: ABAJO"),INK,1);label(4,65,word("MINE+BUILD: PLANKS","MINA+CREA: TABLAS"),INK,1);label(4,90,word("UP+DOWN+BUILD","ARR+ABA+CREA"),INK,1);label(4,110,word("SECRET ENDING","FINAL SECRETO"),INK,1);}
  label(4,147,word("MINE: CONTINUE","MINA: CONTINUAR"),INK,1);
 }
 static void handle(uint32_t held,uint32_t edges,uint32_t adc){
