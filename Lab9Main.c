@@ -202,7 +202,7 @@ static void resetGame(void){
  }
  for(int x=20;x<28;x++)for(int y=14;y<16;y++)world[y][x]=AIR;
  for(int i=0;i<8;i++)stock[i]=0;
- stock[PLANK]=8;selected=PLANK;face=1;px=16;py=64;vy=0;cam=0;tick=0;score=0;
+ stock[PLANK]=8;selected=PLANK;face=1;px=16;py=72;vy=0;cam=0;tick=0;score=0;
  health=5;night=0;aimX=3;aimY=8;oldAimX=-1;oldAimY=0;
  slimeX=92;slimeY=72;rabbitX=48;butterflyX=60;drawnCam=-1;dirty=1;
  for(int i=0;i<4;i++)previousX[i]=-1;
@@ -302,12 +302,17 @@ static void update(uint32_t held,uint32_t edges,uint32_t adc){
  int targetX=(px+8)/8,targetY=(py+4)/8;
  if(!face)targetX=(px-1)/8;
  if(!face&&px==0)targetX=-1;
- if((held&UP)&&(held&(MINE|BUILD))){targetX=(px+4)/8;targetY=py/8-1;}
- if((held&DOWN)&&(held&(MINE|BUILD))){targetX=(px+4)/8;targetY=(py+8)/8;}
+ // Aim at adjacent blocks; mining defaults to the ground if the side is empty.
+ uint32_t mine=(edges&MINE)||((held&MINE)&&tick%8==0);
+ if(held&UP){targetX=(px+4)/8;targetY=(py-1)/8;if(py==0)targetY=-1;}
+ else if(held&DOWN){targetX=(px+4)/8;targetY=(py+8)/8;}
+ else if(!(held&BUILD)&& (block(targetX,targetY)==AIR||targetX<0||targetX>=WW)){
+  targetX=(px+4)/8;targetY=(py+8)/8;
+ }
  aimX=targetX;aimY=targetY;
  if(targetX>=0&&targetX<WW&&targetY>=0&&targetY<WH){
  uint8_t b=world[targetY][targetX];
- if((edges&MINE)&&!(held&BUILD)&&targetY<WH-1&&b!=AIR&&stock[b]<99){world[targetY][targetX]=AIR;stock[b]++;score+=b==ORE?50:10;dirty=1;Sound_Shoot();}
+ if(mine&&!(held&BUILD)&&targetY<WH-1&&b!=AIR&&stock[b]<99){world[targetY][targetX]=AIR;stock[b]++;score+=b==ORE?50:10;dirty=1;Sound_Shoot();}
  if((edges&BUILD)&&!(held&MINE)&&b==AIR&&stock[selected]&&!(targetX*8<px+8&&targetX*8+8>px&&targetY*8<py+8&&targetY*8+8>py)){
  world[targetY][targetX]=selected;stock[selected]--;score+=5;dirty=1;Sound_Killed();}
  }
