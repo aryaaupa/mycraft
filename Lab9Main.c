@@ -1,4 +1,5 @@
-// MYCRAFT: A Little Home for Muchi. Course-concept implementation, not official course code.
+// MYCRAFT sandbox. AI-assisted implementation (OpenAI ChatGPT, Dec 2026).
+// Course concepts: arrays, GPIO, FSM, ADC, timer interrupts, SPI LCD and DAC.
 // See COURSE_MAP.md and CHECKOUT_GUIDE.md. No heap, floating point, framework or framebuffer.
 #include <stdint.h>
 #include <ti/devices/msp/msp.h>
@@ -186,8 +187,14 @@ static int blocked(int x,int y){
 static void resetGame(void){
  for(int y=0;y<WH;y++)for(int x=0;x<WW;x++)world[y][x]=AIR;
  for(int x=0;x<WW;x++){
-  int h=10+((x/8)%3==1);
-  for(int y=h;y<WH;y++)world[y][x]=y==h?GRASSBLOCK:y<h+3?DIRT:((x*13+y*7)%17==0?ORE:STONE);
+  int h=10;
+  if((x/8)%3==1)h=11;
+  for(int y=h;y<WH;y++){
+   if(y==h)world[y][x]=GRASSBLOCK;
+   else if(y<h+3)world[y][x]=DIRT;
+   else if((x*13+y*7)%17==0)world[y][x]=ORE;
+   else world[y][x]=STONE;
+  }
   if(x%11==6){for(int y=h-3;y<h;y++)world[y][x]=WOOD;
    for(int y=h-5;y<=h-4;y++)for(int dx=-1;dx<=1;dx++)world[y][x+dx]=LEAF;}
  }
@@ -210,10 +217,12 @@ static void tile(int sx,int y,uint8_t b){
 }
 static void hud(void){
  static const char *names[]={"AIR","DIRT","GRASS","STONE","WOOD","LEAF","GEM","PLANK"};
- ST7735_FillRect(0,144,128,16,INK);label(2,145,names[selected],0xFFFF,1);
+ static const char *spanish[]={"AIRE","TIERRA","PASTO","PIEDRA","MADERA","HOJAS","GEMA","TABLA"};
+ ST7735_FillRect(0,144,128,16,INK);label(2,145,word(names[selected],spanish[selected]),0xFFFF,1);
  label(51,145,"X",0xFFFF,1);char n[4];unsigned v=stock[selected];n[0]='0'+v/100;n[1]='0'+v/10%10;n[2]='0'+v%10;n[3]=0;label(58,145,n,0xFFFF,1);
  label(2,153,"PTS",0xFFFF,1);v=score%10000;char q[5];for(int i=3;i>=0;i--){q[i]='0'+v%10;v/=10;}q[4]=0;label(27,153,q,0xFFFF,1);
- label(80,153,word("GEMS","GEMAS"),0x07FF,1);
+ label(80,153,word("GEM","GEMA"),0x07FF,1);
+ n[0]='0'+stock[ORE]/10;n[1]='0'+stock[ORE]%10;n[2]=0;label(110,153,n,0x07FF,1);
 }
 static void restore(int x,int y){
  if(x<0)return;
@@ -257,21 +266,25 @@ static void ending(void){
 static void update(uint32_t held,uint32_t edges,uint32_t adc){
  tick++;
  if((edges&DOWN)&&!(held&(MINE|BUILD))){selected++;if(selected>PLANK)selected=DIRT;dirty=1;}
- int dx=adc<1450?-1:adc>2650?1:0;
+ int dx=0;
+ if(adc<1450)dx=-1;
+ else if(adc>2650)dx=1;
  if(dx){face=dx>0;int nx=px+dx;if(nx>=0&&nx<=WW*8-8&&!blocked(nx,py))px=nx;}
- if((edges&UP)&&!(held&(MINE|BUILD))&&blocked(px,py+1))vy=-5;
+ if((edges&UP)&&!(held&(MINE|BUILD))&&blocked(px,py+1))vy=-6;
  if(vy<5)vy++;
- int step=vy<0?-1:1;
- for(int i=0;i<(vy<0?-vy:vy);i++){
+ int step=1, distance=vy;
+ if(vy<0){step=-1;distance=-vy;}
+ for(int i=0;i<distance;i++){
   int ny=py+step;if(ny<0||ny>WH*8-8||blocked(px,ny)){vy=0;break;}py=ny;
  }
- int targetX=(px+(face?8:-1))/8,targetY=(py+4)/8;
+ int targetX=(px+8)/8,targetY=(py+4)/8;
+ if(!face)targetX=(px-1)/8;
  if(!face&&px==0)targetX=-1;
  if((held&UP)&&(held&(MINE|BUILD))){targetX=(px+4)/8;targetY=py/8-1;}
  if((held&DOWN)&&(held&(MINE|BUILD))){targetX=(px+4)/8;targetY=(py+8)/8;}
  if(targetX>=0&&targetX<WW&&targetY>=0&&targetY<WH){
  uint8_t b=world[targetY][targetX];
- if((edges&MINE)&&!(held&BUILD)&&b!=AIR&&stock[b]<99){world[targetY][targetX]=AIR;stock[b]++;score+=b==ORE?50:10;dirty=1;Sound_Shoot();}
+ if((edges&MINE)&&!(held&BUILD)&&targetY<WH-1&&b!=AIR&&stock[b]<99){world[targetY][targetX]=AIR;stock[b]++;score+=b==ORE?50:10;dirty=1;Sound_Shoot();}
  if((edges&BUILD)&&!(held&MINE)&&b==AIR&&stock[selected]&&!(targetX*8<px+8&&targetX*8+8>px&&targetY*8<py+8&&targetY*8+8>py)){
  world[targetY][targetX]=selected;stock[selected]--;score+=5;dirty=1;Sound_Killed();}
  }
@@ -293,7 +306,7 @@ static void menu(void){
 static void instructions(void){
  ST7735_FillScreen(CREAM);label(4,6,word("SANDBOX","MUNDO LIBRE"),INK,1);
  if(!helpPage){label(4,25,word("SLIDER: WALK","POT: CAMINAR"),INK,1);label(4,45,word("UP: JUMP","ARR: SALTAR"),INK,1);label(4,65,word("DOWN: BLOCK TYPE","ABA: MATERIAL"),INK,1);label(4,85,word("MINE: BREAK","MINA: ROMPER"),INK,1);label(4,105,word("BUILD: PLACE","CREA: COLOCAR"),INK,1);}
- else{label(4,25,word("UP+MINE: ABOVE","ARR+MINA: ARRIBA"),INK,1);label(4,45,word("DOWN+MINE: BELOW","ABA+MINA: ABAJO"),INK,1);label(4,65,word("MINE+BUILD: PLANKS","MINA+CREA: TABLAS"),INK,1);label(4,90,word("UP+DOWN+BUILD","ARR+ABA+CREA"),INK,1);label(4,110,word("SECRET ENDING","FINAL SECRETO"),INK,1);}
+ else{label(4,25,word("UP+MINE: ABOVE","ARR+MINA: ARRIBA"),INK,1);label(4,45,word("DOWN+MINE: BELOW","ABA+MINA: ABAJO"),INK,1);label(4,65,word("MINE+BUILD: PLANKS","MINA+CREA: TABLAS"),INK,1);label(4,90,word("UP+DOWN+BUILD","ARR+ABA+CREA"),INK,1);label(4,110,word("SECRET ENDING","FINAL SECRETO"),INK,1);label(4,128,word("UP/DOWN+BUILD","ARR/ABA+CREA"),INK,1);}
  label(4,147,word("MINE: CONTINUE","MINA: CONTINUAR"),INK,1);
 }
 static void handle(uint32_t held,uint32_t edges,uint32_t adc){
