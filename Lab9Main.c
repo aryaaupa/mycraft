@@ -39,9 +39,15 @@ static const char *word(const char *en,const char *es){if(lang)return es;return 
 static volatile uint32_t adcSample,buttons,presses,ready;
 volatile uint32_t MyCraft_MissedFrames;
 static uint8_t debounce[4];
+static uint32_t idleBits,buttonMap[4]={1,2,4,8};
+static uint32_t readButtons(void){
+ uint32_t raw=(Switch_In()^idleBits)&15u,result=0;
+ for(int i=0;i<4;i++)if(raw&buttonMap[i])result|=1u<<i;
+ return result;
+}
 void TIMG12_IRQHandler(void){
  if(TIMG12->CPU_INT.IIDX==1){
-  uint32_t raw=Switch_In();adcSample=ADCin();
+  uint32_t raw=readButtons();adcSample=ADCin();
   for(uint32_t i=0;i<4;i++){
    uint32_t bit=1u<<i;
    if((raw&bit)==(buttons&bit))debounce[i]=0;
@@ -174,6 +180,7 @@ static uint8_t health,night;
 static int aimX,aimY,oldAimX,oldAimY;
 static int px,py,cam,vy,slimeX,slimeY,rabbitX,butterflyX;
 static uint32_t tick;
+static uint32_t mineTime,buildTime;
 static int previousX[4],previousY[4];
 static int drawnCam=-1;
 static uint8_t cache[WH][16];
@@ -202,7 +209,7 @@ static void resetGame(void){
  }
  for(int x=20;x<28;x++)for(int y=14;y<16;y++)world[y][x]=AIR;
  for(int i=0;i<8;i++)stock[i]=0;
- stock[PLANK]=8;selected=PLANK;face=1;px=16;py=72;vy=0;cam=0;tick=0;score=0;
+ stock[PLANK]=8;selected=PLANK;face=1;px=16;py=72;vy=0;cam=0;tick=0;score=0;mineTime=0;buildTime=0;
  health=5;night=0;aimX=3;aimY=8;oldAimX=-1;oldAimY=0;
  slimeX=92;slimeY=72;rabbitX=48;butterflyX=60;drawnCam=-1;dirty=1;
  for(int i=0;i<4;i++)previousX[i]=-1;
@@ -287,36 +294,45 @@ static void ending(void){
 static void update(uint32_t held,uint32_t edges,uint32_t adc){
  tick++;
  if(tick%900==0){night=1-night;drawnCam=-1;}
- if((edges&DOWN)&&!(held&(MINE|BUILD))){selected++;if(selected>PLANK)selected=DIRT;dirty=1;}
+ if((edges&DOWN)&&!(held&(MINE|BUILD))){
+  for(int i=0;i<7;i++){selected++;if(selected>PLANK)selected=DIRT;if(stock[selected])break;}
+  dirty=1;
+ }
  int dx=0;
  if(adc<1450)dx=-1;
  else if(adc>2650)dx=1;
- if(dx){face=dx>0;int nx=px+dx;if(nx>=0&&nx<=WW*8-8&&!blocked(nx,py))px=nx;}
- if((edges&UP)&&!(held&(MINE|BUILD))&&blocked(px,py+1))vy=-10;
+ if(dx){face=dx>0;for(int i=0;i<3;i++){int nx=px+dx;if(nx>=0&&nx<=WW*8-8&&!blocked(nx,py))px=nx;else break;}}
+ if((held&UP)&&!(held&(MINE|BUILD))&&blocked(px,py+1))vy=-11;
  if(vy<5)vy++;
  int step=1, distance=vy;
  if(vy<0){step=-1;distance=-vy;}
  for(int i=0;i<distance;i++){
   int ny=py+step;if(ny<0||ny>WH*8-8||blocked(px,ny)){vy=0;break;}py=ny;
  }
- int targetX=(px+8)/8,targetY=(py+4)/8;
- if(!face)targetX=(px-1)/8;
+ int targetX=face?(px+8)/8:(px-1)/8,targetY=(py+4)/8;
  if(!face&&px==0)targetX=-1;
- // Aim at adjacent blocks; mining defaults to the ground if the side is empty.
- uint32_t mine=(edges&MINE)||((held&MINE)&&tick%8==0);
- if(held&UP){targetX=(px+4)/8;targetY=(py-1)/8;if(py==0)targetY=-1;}
+ if(held&UP){targetX=(px+4)/8;targetY=py? (py-1)/8:-1;}
  else if(held&DOWN){targetX=(px+4)/8;targetY=(py+8)/8;}
- else if(!(held&BUILD)&& (block(targetX,targetY)==AIR||targetX<0||targetX>=WW)){
-  targetX=(px+4)/8;targetY=(py+8)/8;
- }
  aimX=targetX;aimY=targetY;
- if(targetX>=0&&targetX<WW&&targetY>=0&&targetY<WH){
- uint8_t b=world[targetY][targetX];
- if(mine&&!(held&BUILD)&&targetY<WH-1&&b!=AIR&&stock[b]<99){world[targetY][targetX]=AIR;stock[b]++;score+=b==ORE?50:10;dirty=1;Sound_Shoot();}
- if((edges&BUILD)&&!(held&MINE)&&b==AIR&&stock[selected]&&!(targetX*8<px+8&&targetX*8+8>px&&targetY*8<py+8&&targetY*8+8>py)){
- world[targetY][targetX]=selected;stock[selected]--;score+=5;dirty=1;Sound_Killed();}
+ uint32_t actions=(held|edges)&(MINE|BUILD);
+ if(!(held&MINE))mineTime=0;
+ if(!(held&BUILD))buildTime=0;
+ if(mineTime)mineTime--;
+ if(buildTime)buildTime--;
+ if(actions==(MINE|BUILD)){
+  if((edges&(MINE|BUILD))&&stock[WOOD]&&stock[PLANK]<=95){
+   stock[WOOD]--;stock[PLANK]+=4;selected=PLANK;dirty=1;Sound_Killed();
+  }
+ }else if(targetX>=0&&targetX<WW&&targetY>=0&&targetY<WH){
+  uint8_t b=world[targetY][targetX];
+  if(actions==MINE&&!mineTime&&targetY<WH-1&&b!=AIR&&stock[b]<99){
+   world[targetY][targetX]=AIR;stock[b]++;score+=b==ORE?50:10;dirty=1;mineTime=6;Sound_Shoot();
+  }
+  if(actions==BUILD&&!buildTime&&b==AIR&&stock[selected]&&
+    !(targetX*8<px+8&&targetX*8+8>px&&targetY*8<py+8&&targetY*8+8>py)){
+   world[targetY][targetX]=selected;stock[selected]--;score+=5;dirty=1;buildTime=6;Sound_Killed();
+  }
  }
- if((edges&(MINE|BUILD))&&(held&(MINE|BUILD))==(MINE|BUILD)&&stock[WOOD]&&stock[PLANK]<=95){stock[WOOD]--;stock[PLANK]+=4;selected=PLANK;dirty=1;}
  if(tick%3==0){
   int direction=1;
   if(slimeX>px)direction=-1;
@@ -348,7 +364,7 @@ static void menu(void){
 static void instructions(void){
  ST7735_FillScreen(CREAM);label(4,6,word("SANDBOX","MUNDO LIBRE"),INK,1);
  if(!helpPage){label(4,25,word("SLIDER: WALK","POT: CAMINAR"),INK,1);label(4,45,word("UP: JUMP","ARR: SALTAR"),INK,1);label(4,65,word("DOWN: BLOCK TYPE","ABA: MATERIAL"),INK,1);label(4,85,word("MINE: BREAK","MINA: ROMPER"),INK,1);label(4,105,word("BUILD: PLACE","CREA: COLOCAR"),INK,1);}
- else{label(4,25,word("UP+MINE: ABOVE","ARR+MINA: ARRIBA"),INK,1);label(4,45,word("DOWN+MINE: BELOW","ABA+MINA: ABAJO"),INK,1);label(4,65,word("MINE+BUILD: PLANKS","MINA+CREA: TABLAS"),INK,1);label(4,110,word("5 GEMS: SURPRISE","5 GEMAS: SORPRESA"),INK,1);label(4,128,word("UP/DOWN+BUILD","ARR/ABA+CREA"),INK,1);}
+ else{label(4,25,word("UP+MINE: ABOVE","ARR+MINA: ARRIBA"),INK,1);label(4,45,word("DOWN+MINE: BELOW","ABA+MINA: ABAJO"),INK,1);label(4,65,word("MINE+BUILD: PLANKS","MINA+CREA: TABLAS"),INK,1);label(4,90,word("HOLD UP TO JUMP","MANTEN ARR: SALTO"),INK,1);label(4,110,word("5 GEMS: SURPRISE","5 GEMAS: SORPRESA"),INK,1);label(4,128,word("UP/DOWN+BUILD","ARR/ABA+CREA"),INK,1);}
  label(4,147,word("MINE: CONTINUE","MINA: CONTINUAR"),INK,1);
 }
 static void handle(uint32_t held,uint32_t edges,uint32_t adc){
@@ -359,9 +375,33 @@ static void handle(uint32_t held,uint32_t edges,uint32_t adc){
  case ENDING:if(edges&MINE){screen=MENU;menu();}break;
  }
 }
+// Learn physical button order and idle polarity before starting the timer.
+static void calibrateButtons(void){
+ static const char *names[]={"PRESS UP","PRESS DOWN","PRESS MINE","PRESS BUILD"};
+ uint32_t map[4],used=0;
+ ST7735_FillScreen(CREAM);label(4,20,"RELEASE BUTTONS",INK,1);
+ Clock_Delay1ms(1200);idleBits=Switch_In()&15u;
+ for(int i=0;i<4;i++){
+  ST7735_FillScreen(CREAM);label(4,20,names[i],INK,1);
+  label(4,40,"HOLD THEN RELEASE",INK,1);
+  uint32_t bit=0;
+  for(int t=0;t<300;t++){
+   uint32_t raw=(Switch_In()^idleBits)&15u;
+   if(raw&&!(raw&(raw-1))&&!(raw&used)){
+    Clock_Delay1ms(40);
+    if(((Switch_In()^idleBits)&15u)==raw){bit=raw;break;}
+   }
+   Clock_Delay1ms(20);
+  }
+  if(!bit){ST7735_FillScreen(CREAM);label(4,20,"DEFAULT BUTTON MAP",INK,1);Clock_Delay1ms(1000);return;}
+  map[i]=bit;used|=bit;
+  for(int t=0;t<300;t++){if(((Switch_In()^idleBits)&15u)==0){Clock_Delay1ms(60);break;}Clock_Delay1ms(20);}
+ }
+ for(int i=0;i<4;i++)buttonMap[i]=map[i];
+}
 int main5(void){
  __disable_irq();Clock_Init_HFXT_40_80MHz(0);LaunchPad_Init();
- Switch_Init();ADCinit();Sound_Init();ST7735_InitR(MYCRAFT_LCD_TAB);menu();
+ Switch_Init();ADCinit();Sound_Init();ST7735_InitR(MYCRAFT_LCD_TAB);calibrateButtons();menu();
  TimerG12_IntArm(CPU_HZ/30,2);__enable_irq();
  while(1){
   if(ready){
