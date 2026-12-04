@@ -62,9 +62,15 @@ int main(void){
  update(MINE,MINE,2048);assert(world[9][3]==AIR&&stock[WOOD]==1);
  update(BUILD,BUILD,2048);assert(world[9][3]==PLANK&&stock[PLANK]==7);
  update(MINE|BUILD,MINE|BUILD,2048);assert(stock[WOOD]==0&&stock[PLANK]==11);
- resetGame();py=72;update(UP,UP,2048);assert(py<72);
+ resetGame();py=72;update(UP,UP,2048);assert(py==72);
+ update(0,0,2048);assert(py<72);
  for(int i=0;i<30;i++)update(0,0,2048);assert(py==72);
- resetGame();py=72;update(DOWN|MINE,MINE,2048);assert(world[10][2]==AIR);
+ resetGame();py=72;uint8_t prior=selected;
+ update(DOWN,DOWN,2048);assert(selected==prior);
+ update(DOWN|MINE,MINE,2048);assert(world[10][2]==AIR);
+ update(DOWN,0,2048);update(0,0,2048);assert(selected==prior);
+ resetGame();py=72;update(UP,UP,2048);update(UP|MINE,MINE,2048);update(0,0,2048);assert(py==72);
+ resetGame();for(int i=0;i<20;i++)update(0,0,4095);assert(cam==0);
  for(int i=0;i<30;i++)update(0,0,2048);
  assert(!blocked(px,py));
  uint32_t seed=7;
