@@ -89,9 +89,9 @@ static void label(int x,int y,const char *text,uint16_t color,int scale){
    if(c=='.')bits=row==6?4:0;
    if(c==39)bits=row<2?4:0;
    for(int col=0;col<5;col++)if(bits&(16>>col)){
-    int px=x+col*scale,py=y+row*scale;
-    if(px>=0&&py>=0&&px+scale<=128&&py+scale<=160)
-     ST7735_FillRect(px,py,scale,scale,color);
+    int glyphX=x+col*scale,glyphY=y+row*scale;
+    if(glyphX>=0&&glyphY>=0&&glyphX+scale<=128&&glyphY+scale<=160)
+     ST7735_FillRect(glyphX,glyphY,scale,scale,color);
    }
   }
  }
@@ -180,7 +180,7 @@ static uint8_t health,night;
 static int aimX,aimY,oldAimX,oldAimY;
 static int px,py,cam,vy,slimeX,slimeY,rabbitX,butterflyX;
 static uint32_t tick;
-static uint32_t mineTime,buildTime;
+static uint32_t mineTime,buildTime,hitTime,previousHeld,comboUsed;
 static int previousX[4],previousY[4];
 static int drawnCam=-1;
 static uint8_t cache[WH][16];
@@ -209,7 +209,7 @@ static void resetGame(void){
  }
  for(int x=20;x<28;x++)for(int y=14;y<16;y++)world[y][x]=AIR;
  for(int i=0;i<8;i++)stock[i]=0;
- stock[PLANK]=8;selected=PLANK;face=1;px=16;py=72;vy=0;cam=0;tick=0;score=0;mineTime=0;buildTime=0;
+ stock[PLANK]=8;selected=PLANK;face=1;px=16;py=72;vy=0;cam=0;tick=0;score=0;mineTime=0;buildTime=0;hitTime=0;previousHeld=0;comboUsed=0;
  health=5;night=0;aimX=3;aimY=8;oldAimX=-1;oldAimY=0;
  slimeX=92;slimeY=72;rabbitX=48;butterflyX=60;drawnCam=-1;dirty=1;
  for(int i=0;i<4;i++)previousX[i]=-1;
@@ -294,7 +294,12 @@ static void ending(void){
 static void update(uint32_t held,uint32_t edges,uint32_t adc){
  tick++;
  if(tick%900==0){night=1-night;drawnCam=-1;}
- if((edges&DOWN)&&!(held&(MINE|BUILD))){
+ uint32_t released=previousHeld&~held;
+ if((held|edges)&(MINE|BUILD))comboUsed|=(held|previousHeld|edges)&(UP|DOWN);
+ uint32_t taps=released&~comboUsed;
+ comboUsed&=held;
+ previousHeld=held;
+ if(taps&DOWN){
   for(int i=0;i<7;i++){selected++;if(selected>PLANK)selected=DIRT;if(stock[selected])break;}
   dirty=1;
  }
@@ -302,7 +307,7 @@ static void update(uint32_t held,uint32_t edges,uint32_t adc){
  if(adc<1450)dx=-1;
  else if(adc>2650)dx=1;
  if(dx){face=dx>0;for(int i=0;i<3;i++){int nx=px+dx;if(nx>=0&&nx<=WW*8-8&&!blocked(nx,py))px=nx;else break;}}
- if((held&UP)&&!(held&(MINE|BUILD))&&blocked(px,py+1))vy=-11;
+ if((taps&UP)&&blocked(px,py+1))vy=-11;
  if(vy<5)vy++;
  int step=1, distance=vy;
  if(vy<0){step=-1;distance=-vy;}
@@ -333,11 +338,14 @@ static void update(uint32_t held,uint32_t edges,uint32_t adc){
    world[targetY][targetX]=selected;stock[selected]--;score+=5;dirty=1;buildTime=6;Sound_Killed();
   }
  }
+ if(held&(MINE|BUILD)||mineTime||buildTime)LED_On(1);else LED_Off(1);
+ if(hitTime)hitTime--;
+ if((hitTime&&(tick%6<3))||(!hitTime&&night))LED_On(2);else LED_Off(2);
  if(tick%3==0){
   int direction=1;
   if(slimeX>px)direction=-1;
-  if(night){if(!blocked(slimeX+direction,slimeY))slimeX+=direction;}
-  else if(tick%180<90)slimeX++;else slimeX--;
+  if(!night)direction=tick%180<90?1:-1;
+  if(slimeX+direction>=0&&slimeX+direction<=WW*8-8&&!blocked(slimeX+direction,slimeY))slimeX+=direction;
   if(slimeX<0)slimeX=0;if(slimeX>WW*8-8)slimeX=WW*8-8;
   if(slimeY<136&&!blocked(slimeX,slimeY+1))slimeY++;
   if(tick%120<60)rabbitX++;else rabbitX--;
@@ -346,9 +354,14 @@ static void update(uint32_t held,uint32_t edges,uint32_t adc){
  if(tick%30==0&&px-slimeX<8&&slimeX-px<8&&py-slimeY<8&&slimeY-py<8){if(score>=5)score-=5;
   if(health>0)health--;
   if(health==0){px=16;py=0;vy=0;health=5;}
-  dirty=1;Sound_Explosion();}
- cam=px/8-7;if(cam<0)cam=0;if(cam>WW-16)cam=WW-16;
- if(stock[ORE]>=5){screen=ENDING;ending();Sound_Highpitch();}
+  dirty=1;hitTime=24;Sound_Explosion();}
+ // Scroll eight tiles only when approaching the viewport edges.
+ if(px-cam*8>104)cam+=8;
+ else if(px-cam*8<16)cam-=8;
+ if(cam<0)cam=0;if(cam>WW-16)cam=WW-16;
+ // Respawn can move farther than one camera step.
+ if(px<cam*8||px>cam*8+120){cam=px/8-7;if(cam<0)cam=0;if(cam>WW-16)cam=WW-16;}
+ if(stock[ORE]>=5){LED_Off(3);screen=ENDING;ending();Sound_Highpitch();}
 }
 static void menu(void){
  ST7735_FillScreen(0x867F);
@@ -364,7 +377,7 @@ static void menu(void){
 static void instructions(void){
  ST7735_FillScreen(CREAM);label(4,6,word("SANDBOX","MUNDO LIBRE"),INK,1);
  if(!helpPage){label(4,25,word("SLIDER: WALK","POT: CAMINAR"),INK,1);label(4,45,word("UP: JUMP","ARR: SALTAR"),INK,1);label(4,65,word("DOWN: BLOCK TYPE","ABA: MATERIAL"),INK,1);label(4,85,word("MINE: BREAK","MINA: ROMPER"),INK,1);label(4,105,word("BUILD: PLACE","CREA: COLOCAR"),INK,1);}
- else{label(4,25,word("UP+MINE: ABOVE","ARR+MINA: ARRIBA"),INK,1);label(4,45,word("DOWN+MINE: BELOW","ABA+MINA: ABAJO"),INK,1);label(4,65,word("MINE+BUILD: PLANKS","MINA+CREA: TABLAS"),INK,1);label(4,90,word("HOLD UP TO JUMP","MANTEN ARR: SALTO"),INK,1);label(4,110,word("5 GEMS: SURPRISE","5 GEMAS: SORPRESA"),INK,1);label(4,128,word("UP/DOWN+BUILD","ARR/ABA+CREA"),INK,1);}
+ else{label(4,25,word("UP+MINE: ABOVE","ARR+MINA: ARRIBA"),INK,1);label(4,45,word("DOWN+MINE: BELOW","ABA+MINA: ABAJO"),INK,1);label(4,65,word("MINE+BUILD: PLANKS","MINA+CREA: TABLAS"),INK,1);label(4,90,word("RELEASE UP TO JUMP","SUELTA ARR: SALTO"),INK,1);label(4,110,word("5 GEMS: SURPRISE","5 GEMAS: SORPRESA"),INK,1);label(4,128,word("UP/DOWN+BUILD","ARR/ABA+CREA"),INK,1);}
  label(4,147,word("MINE: CONTINUE","MINA: CONTINUAR"),INK,1);
 }
 static void handle(uint32_t held,uint32_t edges,uint32_t adc){
@@ -401,7 +414,13 @@ static void calibrateButtons(void){
 }
 int main5(void){
  __disable_irq();Clock_Init_HFXT_40_80MHz(0);LaunchPad_Init();
- Switch_Init();ADCinit();Sound_Init();ST7735_InitR(MYCRAFT_LCD_TAB);calibrateButtons();menu();
+ Switch_Init();ADCinit();Sound_Init();LED_Init();ST7735_InitR(MYCRAFT_LCD_TAB);
+ // Release all switches at reset. Define MYCRAFT_CALIBRATE to enable mapping prompts.
+ Clock_Delay1ms(100);idleBits=Switch_In()&15u;
+ #ifdef MYCRAFT_CALIBRATE
+ calibrateButtons();
+ #endif
+ menu();
  TimerG12_IntArm(CPU_HZ/30,2);__enable_irq();
  while(1){
   if(ready){
@@ -439,11 +458,12 @@ int main2(void){ // All tile types and four sprites, animated in isolation.
   Clock_Delay1ms(100);
  }
 }
-int main3(void){ // Raw switch bits plus on-board PB27 LED output.
+int main3(void){ // Raw switch bits plus both external LEDs.
  testInit();Switch_Init();LED_Init();str(1,1,"BUTTON / LED TEST",0x294A);
  str(1,4,"UP=1 DOWN=2",0x294A);str(1,6,"MINE=4 BUILD=8",0x294A);
  for(;;){uint32_t b=Switch_In();
-  if(b)LED_On(1);else LED_Off(1);
+  if(b&3)LED_On(1);else LED_Off(1);
+  if(b&12)LED_On(2);else LED_Off(2);
   ST7735_FillRect(0,80,128,16,0xFF9C);number(2,10,b);Clock_Delay1ms(50);
  }
 }
