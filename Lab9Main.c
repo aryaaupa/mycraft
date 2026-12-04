@@ -318,8 +318,10 @@ static void update(uint32_t held,uint32_t edges,uint32_t adc){
  if(!face&&px==0)targetX=-1;
  if(held&UP){targetX=(px+4)/8;targetY=py? (py-1)/8:-1;}
  else if(held&DOWN){targetX=(px+4)/8;targetY=(py+8)/8;}
- aimX=targetX;aimY=targetY;
  uint32_t actions=(held|edges)&(MINE|BUILD);
+ // BUILD normally places in front; if occupied, aim just above that block.
+ if(actions==BUILD&&!(held&(UP|DOWN))&&targetX>=0&&targetX<WW&&targetY>0&&block(targetX,targetY)!=AIR&&block(targetX,targetY-1)==AIR)targetY--;
+ aimX=targetX;aimY=targetY;
  if(!(held&MINE))mineTime=0;
  if(!(held&BUILD))buildTime=0;
  if(mineTime)mineTime--;
@@ -327,6 +329,14 @@ static void update(uint32_t held,uint32_t edges,uint32_t adc){
  if(actions==(MINE|BUILD)){
   if((edges&(MINE|BUILD))&&stock[WOOD]&&stock[PLANK]<=95){
    stock[WOOD]--;stock[PLANK]+=4;selected=PLANK;dirty=1;Sound_Killed();
+  }
+ }else if(actions==BUILD&&!buildTime&&(held&DOWN)&&stock[selected]&&selected!=LEAF&&blocked(px,py+1)&&targetY<WH){
+  // Pillar up: place a block in the space just vacated by the player.
+  int by=(py+7)/8,bx=(px+4)/8,ny=by*8-8,clear=ny>=0;
+  for(int y=py-1;y>=ny&&clear;y--)if(blocked(px,y))clear=0;
+  if(clear&&world[by][bx]==AIR){
+   py=ny;vy=0;world[by][bx]=selected;stock[selected]--;score+=5;
+   aimX=bx;aimY=by;dirty=1;buildTime=6;Sound_Killed();
   }
  }else if(targetX>=0&&targetX<WW&&targetY>=0&&targetY<WH){
   uint8_t b=world[targetY][targetX];
@@ -377,7 +387,7 @@ static void menu(void){
 static void instructions(void){
  ST7735_FillScreen(CREAM);label(4,6,word("SANDBOX","MUNDO LIBRE"),INK,1);
  if(!helpPage){label(4,25,word("SLIDER: WALK","POT: CAMINAR"),INK,1);label(4,45,word("UP: JUMP","ARR: SALTAR"),INK,1);label(4,65,word("DOWN: BLOCK TYPE","ABA: MATERIAL"),INK,1);label(4,85,word("MINE: BREAK","MINA: ROMPER"),INK,1);label(4,105,word("BUILD: PLACE","CREA: COLOCAR"),INK,1);}
- else{label(4,25,word("UP+MINE: ABOVE","ARR+MINA: ARRIBA"),INK,1);label(4,45,word("DOWN+MINE: BELOW","ABA+MINA: ABAJO"),INK,1);label(4,65,word("MINE+BUILD: PLANKS","MINA+CREA: TABLAS"),INK,1);label(4,90,word("RELEASE UP TO JUMP","SUELTA ARR: SALTO"),INK,1);label(4,110,word("5 GEMS: SURPRISE","5 GEMAS: SORPRESA"),INK,1);label(4,128,word("UP/DOWN+BUILD","ARR/ABA+CREA"),INK,1);}
+ else{label(4,25,word("UP+MINE: ABOVE","ARR+MINA: ARRIBA"),INK,1);label(4,45,word("DOWN+MINE: BELOW","ABA+MINA: ABAJO"),INK,1);label(4,65,word("MINE+BUILD: PLANKS","MINA+CREA: TABLAS"),INK,1);label(4,90,word("RELEASE UP TO JUMP","SUELTA ARR: SALTO"),INK,1);label(4,110,word("5 GEMS: SURPRISE","5 GEMAS: SORPRESA"),INK,1);label(4,128,word("DOWN+BUILD: PILLAR","ABA+CREA: SUBIR"),INK,1);}
  label(4,147,word("MINE: CONTINUE","MINA: CONTINUAR"),INK,1);
 }
 static void handle(uint32_t held,uint32_t edges,uint32_t adc){
